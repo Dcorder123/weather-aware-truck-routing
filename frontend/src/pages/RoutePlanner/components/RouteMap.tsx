@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { HeatmapFrame, RiskLevel, RouteOptionSummary } from "../types/routing";
+import type { HeatmapFrame, RouteOptionSummary, UnitSystem } from "../../../types/routing";
+import { formatDistance, formatPrecip, formatWind } from "../../../utils/units";
+import {
+  buildCheckpointsGeoJson,
+  buildHeatmapFramesGeoJson,
+  buildRoutesGeoJson,
+  EMPTY_COLLECTION,
+} from "../utils/mapGeoJson";
 
-type GeoJsonData = Parameters<maplibregl.GeoJSONSource["setData"]>[0];
 export type MapTheme = "positron" | "liberty";
 
 interface RouteMapProps {
@@ -13,6 +19,7 @@ interface RouteMapProps {
   forecastHour: number;
   showHeatmap: boolean;
   mapTheme: MapTheme;
+  unitSystem: UnitSystem;
   onSelectRoute: (routeId: string) => void;
 }
 
@@ -20,16 +27,6 @@ const STYLE_URLS: Record<MapTheme, string> = {
   positron: "https://tiles.openfreemap.org/styles/positron",
   liberty: "https://tiles.openfreemap.org/styles/liberty",
 };
-
-const RISK_COLORS: Record<RiskLevel, string> = {
-  Low: "#16a34a",
-  Moderate: "#d97706",
-  High: "#ea580c",
-  Severe: "#dc2626",
-  "No Travel": "#9f1239",
-};
-
-const EMPTY_COLLECTION: GeoJsonData = { type: "FeatureCollection", features: [] };
 
 function escapeHtml(text: string): string {
   return text
@@ -39,6 +36,19 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function fitMapToRoutes(map: maplibregl.Map, routes: RouteOptionSummary[]): void {
+  if (routes.length === 0) return;
+  const bounds = new maplibregl.LngLatBounds();
+  for (const route of routes) {
+    for (const pt of route.geometry) {
+      bounds.extend(pt);
+    }
+  }
+  if (!bounds.isEmpty()) {
+    map.fitBounds(bounds, { padding: 56, duration: 650 });
+  }
+}
+
 export default function RouteMap({
   routes,
   selectedRouteId,
@@ -46,6 +56,7 @@ export default function RouteMap({
   forecastHour,
   showHeatmap,
   mapTheme,
+  unitSystem,
   onSelectRoute,
 }: RouteMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -53,65 +64,28 @@ export default function RouteMap({
   const styleReadyRef = useRef(false);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const currentThemeRef = useRef<MapTheme>(mapTheme);
+  const unitSystemRef = useRef<UnitSystem>(unitSystem);
+  unitSystemRef.current = unitSystem;
   const onSelectRouteRef = useRef(onSelectRoute);
   onSelectRouteRef.current = onSelectRoute;
 
-  const precomputedHeatmapFrames = useMemo<GeoJsonData[]>(() => {
-    return heatmapFrames.map((frame) => ({
-      type: "FeatureCollection",
-      features: frame.points.map((pt) => ({
-        type: "Feature",
-        geometry: { type: "Point", coordinates: [pt.lon, pt.lat] },
-        properties: {
-          risk_score: pt.risk_score,
-          wind_mph: pt.wind_mph,
-          rain_in_hr: pt.rain_in_hr,
-          snow_in_hr: pt.snow_in_hr,
-        },
-      })),
-    }));
-  }, [heatmapFrames]);
+  const precomputedHeatmapFrames = useMemo(
+    () => buildHeatmapFramesGeoJson(heatmapFrames),
+    [heatmapFrames],
+  );
 
-  const routesGeoJson = useMemo<GeoJsonData>(() => {
-    return {
-      type: "FeatureCollection",
-      features: routes.map((route) => ({
-        type: "Feature",
-        geometry: { type: "LineString", coordinates: route.geometry },
-        properties: {
-          route_id: route.route_id,
-          recommended: route.recommended,
-          selected: route.route_id === selectedRouteId,
-          has_no_travel: route.has_no_travel,
-        },
-      })),
-    };
-  }, [routes, selectedRouteId]);
+  const routesGeoJson = useMemo(
+    () => buildRoutesGeoJson(routes, selectedRouteId),
+    [routes, selectedRouteId],
+  );
 
-  const checkpointsGeoJson = useMemo<GeoJsonData>(() => {
-    const active = routes.find((r) => r.route_id === selectedRouteId) ?? routes[0];
-    if (!active) return EMPTY_COLLECTION;
-
-    return {
-      type: "FeatureCollection",
-      features: active.checkpoints.map((cp) => ({
-        type: "Feature",
-        geometry: { type: "Point", coordinates: [cp.lon, cp.lat] },
-        properties: {
-          mile_marker: cp.mile_marker,
-          eta: cp.eta,
-          wind_mph: cp.wind_mph,
-          rain_in_hr: cp.rain_in_hr,
-          snow_in_hr: cp.snow_in_hr,
-          overall_risk: cp.overall_risk,
-          color: RISK_COLORS[cp.overall_risk],
-          load_escalated: cp.load_escalated,
-        },
-      })),
-    };
-  }, [routes, selectedRouteId]);
+  const checkpointsGeoJson = useMemo(
+    () => buildCheckpointsGeoJson(routes, selectedRouteId),
+    [routes, selectedRouteId],
+  );
 
   const latestStateRef = useRef({
+    routes,
     routesGeoJson,
     checkpointsGeoJson,
     precomputedHeatmapFrames,
@@ -119,6 +93,7 @@ export default function RouteMap({
     showHeatmap,
   });
   latestStateRef.current = {
+    routes,
     routesGeoJson,
     checkpointsGeoJson,
     precomputedHeatmapFrames,
@@ -182,7 +157,7 @@ export default function RouteMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": "#ffffff",
-          "line-width": ["case", ["get", "selected"], 8.5, 5.5],
+          "line-width": ["case", ["get", "selected"], 9, 5],
           "line-opacity": ["case", ["get", "selected"], 0.95, 0.7],
         },
       });
@@ -197,16 +172,14 @@ export default function RouteMap({
         paint: {
           "line-color": [
             "case",
-            ["get", "has_no_travel"],
-            "#be123c",
-            ["get", "recommended"],
-            "#0b3d4c",
             ["get", "selected"],
-            "#0284c7",
-            "#64748b",
+            ["case", ["get", "has_no_travel"], "#be123c", "#0b3d4c"],
+            ["get", "has_no_travel"],
+            "#fda4af",
+            "#94a3b8",
           ],
-          "line-width": ["case", ["get", "selected"], 5, 2.75],
-          "line-opacity": ["case", ["get", "selected"], 1.0, 0.65],
+          "line-width": ["case", ["get", "selected"], 5.5, 2.5],
+          "line-opacity": ["case", ["get", "selected"], 1.0, 0.55],
         },
       });
     }
@@ -224,6 +197,8 @@ export default function RouteMap({
         },
       });
     }
+
+    fitMapToRoutes(map, state.routes);
   }, []);
 
   useEffect(() => {
@@ -252,6 +227,11 @@ export default function RouteMap({
       if (!feat || feat.geometry.type !== "Point") return;
       const props = feat.properties ?? {};
       const coords = feat.geometry.coordinates as [number, number];
+      const sys = unitSystemRef.current;
+      const distLabel = formatDistance(Number(props.mile_marker ?? 0), sys, 1);
+      const windLabel = formatWind(Number(props.wind_mph ?? 0), sys);
+      const rainLabel = formatPrecip(Number(props.rain_in_hr ?? 0), sys);
+      const snowLabel = formatPrecip(Number(props.snow_in_hr ?? 0), sys);
       const etaDate = props.eta ? new Date(String(props.eta)) : null;
       const etaLabel = etaDate
         ? etaDate.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
@@ -264,11 +244,11 @@ export default function RouteMap({
       popupRef.current = new maplibregl.Popup({ offset: 10 })
         .setLngLat(coords)
         .setHTML(
-          `<div style="color:#0f172a;font-size:12px;line-height:1.5;min-width:180px;">
-            <div style="font-weight:700;color:#0b3d4c;">Mile ${escapeHtml(String(props.mile_marker ?? 0))} &bull; ${escapeHtml(String(props.overall_risk ?? ""))}</div>
+          `<div style="color:#0f172a;font-size:12px;line-height:1.5;min-width:185px;">
+            <div style="font-weight:700;color:#0b3d4c;">${escapeHtml(distLabel)} &bull; ${escapeHtml(String(props.overall_risk ?? ""))}</div>
             <div style="color:#475569;">ETA: ${escapeHtml(etaLabel)}</div>
-            <div style="margin-top:2px;">Wind: <strong>${escapeHtml(String(props.wind_mph ?? 0))} mph</strong></div>
-            <div>Rain: ${escapeHtml(String(props.rain_in_hr ?? 0))} in/hr &bull; Snow: ${escapeHtml(String(props.snow_in_hr ?? 0))} in/hr</div>
+            <div style="margin-top:2px;">Wind: <strong>${escapeHtml(windLabel)}</strong></div>
+            <div>Rain: ${escapeHtml(rainLabel)} &bull; Snow: ${escapeHtml(snowLabel)}</div>
             ${loadBadge}
           </div>`,
         )
@@ -302,6 +282,7 @@ export default function RouteMap({
   }, [mapTheme]);
 
   useEffect(() => {
+    popupRef.current?.remove();
     const map = mapRef.current;
     if (!map || !styleReadyRef.current) return;
 
@@ -315,17 +296,8 @@ export default function RouteMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !styleReadyRef.current || routes.length === 0) return;
-
-    const bounds = new maplibregl.LngLatBounds();
-    for (const route of routes) {
-      for (const pt of route.geometry) {
-        bounds.extend(pt);
-      }
-    }
-    if (!bounds.isEmpty()) {
-      map.fitBounds(bounds, { padding: 56, duration: 650 });
-    }
+    if (!map || !styleReadyRef.current) return;
+    fitMapToRoutes(map, routes);
   }, [routes]);
 
   useEffect(() => {
@@ -352,8 +324,7 @@ export default function RouteMap({
               Analyze a route to view weather risk &amp; ETAs
             </p>
             <p className="mt-1 text-xs text-slate-600">
-              Compare 3 truck routes, inspect checkpoints every 10/25/50 miles, and scrub the 0–48h
-              corridor forecast.
+              Compare 3 truck routes, inspect checkpoints, and scrub the 0–48h corridor forecast.
             </p>
           </div>
         </div>

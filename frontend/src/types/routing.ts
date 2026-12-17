@@ -4,6 +4,8 @@ export type SampleIntervalMiles = 10 | 25 | 50;
 
 export type WeatherMode = "live" | "storm_demo";
 
+export type UnitSystem = "imperial" | "metric";
+
 export interface RouteAnalyzeRequest {
   origin: string;
   destination: string;
