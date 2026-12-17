@@ -19,8 +19,8 @@ dist-ssr/
 coverage/
 *.local
 
-# Netlify
-.netlify/
+# Vercel
+.vercel/
 
 # Environment & Secrets
 .env
