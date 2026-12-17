@@ -13,6 +13,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from routing.services.analyzer import analyze_trip  # noqa: E402
+from routing.services.corridor_heatmap import build_corridor_grid  # noqa: E402
 from routing.services.http_utils import ServiceError  # noqa: E402
 from routing.services.routing_provider import (  # noqa: E402
     CandidateRoute,
@@ -284,6 +285,18 @@ class WeatherAndAnalyzerTests(unittest.TestCase):
         self.assertEqual(len(result["heatmap_frames"]), 49)
         self.assertEqual(result["heatmap_frames"][0]["hour_offset"], 0)
         self.assertEqual(result["heatmap_frames"][48]["hour_offset"], 48)
+
+    def test_build_corridor_grid_covers_all_three_routes(self) -> None:
+        routes = [
+            CandidateRoute("r1", "R1", 100.0, 3600.0, [(40.0 + i * 0.2, -90.0) for i in range(10)]),
+            CandidateRoute("r2", "R2", 100.0, 3600.0, [(40.0 + i * 0.2, -88.0) for i in range(10)]),
+            CandidateRoute("r3", "R3", 100.0, 3600.0, [(40.0 + i * 0.2, -86.0) for i in range(10)]),
+        ]
+        grid = build_corridor_grid(routes, max_points=30)
+        self.assertLessEqual(len(grid), 30)
+        self.assertTrue(any(abs(lon - (-90.0)) < 0.05 for _, lon in grid))
+        self.assertTrue(any(abs(lon - (-88.0)) < 0.05 for _, lon in grid))
+        self.assertTrue(any(abs(lon - (-86.0)) < 0.05 for _, lon in grid))
 
 
 if __name__ == "__main__":

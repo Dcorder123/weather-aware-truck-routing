@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
+
+from .http_utils import ensure_utc
 
 EARTH_RADIUS_MILES = 3958.7613
 VALID_INTERVAL_MILES = frozenset({10, 25, 50})
@@ -65,11 +67,7 @@ def sample_route_checkpoints(
     if total_duration_seconds < 0:
         raise ValueError("total_duration_seconds cannot be negative")
 
-    base_departure = (
-        departure_time.replace(tzinfo=UTC)
-        if departure_time.tzinfo is None
-        else departure_time.astimezone(UTC)
-    )
+    base_departure = ensure_utc(departure_time)
 
     cumulative_miles: list[float] = [0.0]
     for idx in range(1, len(coordinates)):

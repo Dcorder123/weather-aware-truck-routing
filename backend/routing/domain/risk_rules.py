@@ -200,9 +200,10 @@ def summarize_route(
     )
 
 
-def _recommendation_key(summary: RouteSummary) -> tuple[float, float, float, float, float]:
+def _recommendation_key(summary: RouteSummary) -> tuple[int, float, float, float, float, float]:
     """Return ascending sort key matching Spotter route recommendation rules."""
     return (
+        int(summary.has_no_travel),
         summary.no_travel_miles,
         summary.severe_miles,
         summary.high_miles,

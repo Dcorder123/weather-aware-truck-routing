@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from routing.domain import assess_checkpoint
 
+from .http_utils import ensure_utc
 from .routing_provider import CandidateRoute
 from .weather_provider import HourlyForecastPoint, find_forecast_for_eta
 
@@ -36,7 +37,7 @@ def build_corridor_grid(
     routes: list[CandidateRoute],
     max_points: int = 30,
 ) -> list[tuple[float, float]]:
-    """Sample a compact spatial grid along and slightly beside all candidate routes."""
+    """Sample a compact spatial grid evenly across all routes, then add lateral offsets."""
     if not routes or max_points <= 0:
         return []
 
@@ -51,18 +52,28 @@ def build_corridor_grid(
             seen.add(bucket)
             grid.append((round(lat, 3), round(lon, 3)))
 
-    per_route_samples = max(4, max_points // max(1, len(routes) * 2))
+    per_route_samples = max(3, max_points // max(1, len(routes) * 2))
+    center_samples: list[tuple[float, float]] = []
+
+    # Pass 1: cover centerlines across every candidate route first.
     for route in routes:
         coords = route.coordinates
         if not coords:
             continue
         step = max(1, len(coords) // per_route_samples)
         for idx in range(0, len(coords), step):
-            lat, lon = coords[idx]
-            _add(lat, lon)
-            _add(lat + 0.25, lon - 0.25)
-            _add(lat - 0.25, lon + 0.25)
+            pt = coords[idx]
+            center_samples.append(pt)
+            _add(*pt)
+        center_samples.append(coords[-1])
         _add(*coords[-1])
+
+    # Pass 2: fill remaining budget with lateral corridor offsets.
+    for lat, lon in center_samples:
+        if len(grid) >= max_points:
+            break
+        _add(lat + 0.25, lon - 0.25)
+        _add(lat - 0.25, lon + 0.25)
 
     return grid[:max_points]
 
@@ -75,11 +86,7 @@ def build_heatmap_frames(
     hours: int = 48,
 ) -> list[CorridorHeatmapFrame]:
     """Build 0..48h corridor heatmap snapshots evaluated against load rules."""
-    base_time = (
-        departure_time.replace(tzinfo=UTC)
-        if departure_time.tzinfo is None
-        else departure_time.astimezone(UTC)
-    )
+    base_time = ensure_utc(departure_time)
 
     frames: list[CorridorHeatmapFrame] = []
     for offset in range(hours + 1):

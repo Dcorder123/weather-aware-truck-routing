@@ -218,6 +218,28 @@ class RouteRecommendationTests(unittest.TestCase):
         self.assertTrue(all(not r.recommended for r in ranked[1:]))
         self.assertIn("Recommended:", ranked[0].recommendation_reason)
 
+    def test_origin_no_travel_with_zero_miles_still_loses_to_safe_route(self) -> None:
+        origin_hazard = summarize_route(
+            "origin-hazard",
+            "Stormy Origin",
+            1800.0,
+            [
+                CheckpointAssessment(
+                    0.0, 0.0, RiskLevel.NO_TRAVEL, RiskLevel.LOW, RiskLevel.LOW,
+                    RiskLevel.NO_TRAVEL, False,
+                ),
+                CheckpointAssessment(
+                    25.0, 25.0, RiskLevel.LOW, RiskLevel.LOW, RiskLevel.LOW,
+                    RiskLevel.LOW, False,
+                ),
+            ],
+        )
+        safe_slower = self._make_summary("safe-slower", travel_time_seconds=3600.0)
+        ranked = recommend_routes([origin_hazard, safe_slower])
+        self.assertEqual([r.route_id for r in ranked], ["safe-slower", "origin-hazard"])
+        self.assertTrue(ranked[0].recommended)
+        self.assertTrue(origin_hazard.has_no_travel)
+
 
 if __name__ == "__main__":
     unittest.main()

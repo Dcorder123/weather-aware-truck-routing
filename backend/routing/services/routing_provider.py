@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import math
 import os
@@ -182,30 +183,24 @@ class FreeRoutingProvider:
                 if len(routes) >= alternatives:
                     break
 
-        try:
+        with contextlib.suppress(ServiceError):
             _append_unique(self._fetch_valhalla(o_pt, d_pt, alternatives))
-        except ServiceError:
-            pass
 
         if len(routes) < alternatives:
-            try:
+            with contextlib.suppress(ServiceError):
                 _append_unique(self._fetch_osrm([o_pt, d_pt], alternatives=alternatives))
-            except ServiceError:
-                pass
 
         if len(routes) < alternatives:
             for idx, via in enumerate(_perpendicular_waypoints(o_pt, d_pt), start=1):
                 if len(routes) >= alternatives:
                     break
-                try:
+                with contextlib.suppress(ServiceError):
                     via_routes = self._fetch_osrm(
                         [o_pt, via, d_pt],
                         alternatives=1,
                         name_override=f"Corridor Alt {idx}",
                     )
                     _append_unique(via_routes)
-                except ServiceError:
-                    continue
 
         if not routes:
             raise ServiceError("Routing providers failed to return any route.", status_code=502)

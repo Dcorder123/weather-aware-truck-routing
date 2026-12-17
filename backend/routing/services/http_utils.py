@@ -1,8 +1,9 @@
-"""Shared HTTP client, caching, and error helpers for external API providers."""
+"""Shared HTTP client, caching, UTC helpers, and error types."""
 
 from __future__ import annotations
 
 import os
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 
@@ -12,6 +13,11 @@ class ServiceError(Exception):
     def __init__(self, message: str, status_code: int = 502) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+def ensure_utc(dt: datetime) -> datetime:
+    """Normalize a naive or aware datetime into UTC."""
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
 class HttpRequester(Protocol):
@@ -37,19 +43,28 @@ class HttpRequester(Protocol):
 
 
 class HttpxRequester:
-    """Production HTTP requester backed by httpx with explicit timeouts."""
+    """Production HTTP requester backed by a reusable httpx.Client."""
 
-    def __init__(self, timeout_seconds: float = 10.0, user_agent: str | None = None) -> None:
-        self.timeout_seconds = timeout_seconds
+    def __init__(self, timeout_seconds: float | None = None, user_agent: str | None = None) -> None:
+        self.timeout_seconds = (
+            timeout_seconds
+            if timeout_seconds is not None
+            else float(os.environ.get("HTTP_TIMEOUT_SECONDS", "6"))
+        )
         self.user_agent = user_agent or os.environ.get(
             "HTTP_USER_AGENT", "weather-aware-truck-routing/0.1 (portfolio)"
         )
+        self._client: Any = None
 
-    def _headers(self, extra: dict[str, str] | None) -> dict[str, str]:
-        merged = {"User-Agent": self.user_agent, "Accept": "application/json"}
-        if extra:
-            merged.update(extra)
-        return merged
+    def _get_client(self) -> Any:
+        import httpx
+
+        if self._client is None:
+            self._client = httpx.Client(
+                timeout=self.timeout_seconds,
+                headers={"User-Agent": self.user_agent, "Accept": "application/json"},
+            )
+        return self._client
 
     def get_json(
         self,
@@ -60,12 +75,9 @@ class HttpxRequester:
         import httpx
 
         try:
-            with httpx.Client(
-                timeout=self.timeout_seconds, headers=self._headers(headers)
-            ) as client:
-                response = client.get(url, params=params)
-                response.raise_for_status()
-                return response.json()
+            response = self._get_client().get(url, params=params, headers=headers)
+            response.raise_for_status()
+            return response.json()
         except httpx.HTTPError as exc:
             raise ServiceError(f"Upstream GET failed for {url}: {exc}", status_code=502) from exc
 
@@ -78,12 +90,9 @@ class HttpxRequester:
         import httpx
 
         try:
-            with httpx.Client(
-                timeout=self.timeout_seconds, headers=self._headers(headers)
-            ) as client:
-                response = client.post(url, json=json_body)
-                response.raise_for_status()
-                return response.json()
+            response = self._get_client().post(url, json=json_body, headers=headers)
+            response.raise_for_status()
+            return response.json()
         except httpx.HTTPError as exc:
             raise ServiceError(f"Upstream POST failed for {url}: {exc}", status_code=502) from exc
 

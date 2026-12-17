@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Protocol
 
 from routing.domain import WeatherSample
 
-from .http_utils import HttpRequester, HttpxRequester, cache_get, cache_set
+from .http_utils import HttpRequester, HttpxRequester, cache_get, cache_set, ensure_utc
 
 BATCH_SIZE = 40
 CM_TO_INCH = 1.0 / 2.54
@@ -42,8 +42,7 @@ def _round_coord(point: tuple[float, float]) -> tuple[float, float]:
 
 
 def _parse_iso_utc(raw: str) -> datetime:
-    dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+    return ensure_utc(datetime.fromisoformat(raw.replace("Z", "+00:00")))
 
 
 def find_forecast_for_eta(
@@ -54,7 +53,7 @@ def find_forecast_for_eta(
     if not series:
         return WeatherSample(wind_mph=0.0, rain_in_hr=0.0, snow_in_hr=0.0)
 
-    target = eta.replace(tzinfo=UTC) if eta.tzinfo is None else eta.astimezone(UTC)
+    target = ensure_utc(eta)
     best = min(series, key=lambda item: abs((item.timestamp - target).total_seconds()))
     return best.sample
 
@@ -113,7 +112,7 @@ class OpenMeteoWeatherProvider:
             else:
                 missing.append(key)
 
-        forecast_days = max(3, min(7, (hours // 24) + 2))
+        forecast_days = 7
         for start in range(0, len(missing), BATCH_SIZE):
             chunk = missing[start : start + BATCH_SIZE]
             payload = self.requester.get_json(
