@@ -61,7 +61,6 @@ export default function RouteMap({
 }: RouteMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const styleReadyRef = useRef(false);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const currentThemeRef = useRef<MapTheme>(mapTheme);
   const unitSystemRef = useRef<UnitSystem>(unitSystem);
@@ -103,17 +102,26 @@ export default function RouteMap({
 
   const ensureLayers = useCallback((map: maplibregl.Map) => {
     const state = latestStateRef.current;
+    const frameData = state.precomputedHeatmapFrames[state.forecastHour] ?? EMPTY_COLLECTION;
 
-    if (!map.getSource("heatmap-source")) {
-      map.addSource("heatmap-source", {
-        type: "geojson",
-        data: state.precomputedHeatmapFrames[state.forecastHour] ?? EMPTY_COLLECTION,
-      });
+    const existingHeatmap = map.getSource("heatmap-source") as maplibregl.GeoJSONSource | undefined;
+    if (existingHeatmap) {
+      existingHeatmap.setData(frameData);
+    } else {
+      map.addSource("heatmap-source", { type: "geojson", data: frameData });
     }
-    if (!map.getSource("routes-source")) {
+
+    const existingRoutes = map.getSource("routes-source") as maplibregl.GeoJSONSource | undefined;
+    if (existingRoutes) {
+      existingRoutes.setData(state.routesGeoJson);
+    } else {
       map.addSource("routes-source", { type: "geojson", data: state.routesGeoJson });
     }
-    if (!map.getSource("checkpoints-source")) {
+
+    const existingCps = map.getSource("checkpoints-source") as maplibregl.GeoJSONSource | undefined;
+    if (existingCps) {
+      existingCps.setData(state.checkpointsGeoJson);
+    } else {
       map.addSource("checkpoints-source", { type: "geojson", data: state.checkpointsGeoJson });
     }
 
@@ -207,8 +215,6 @@ export default function RouteMap({
         },
       });
     }
-
-    fitMapToRoutes(map, state.routes);
   }, []);
 
   useEffect(() => {
@@ -222,8 +228,12 @@ export default function RouteMap({
     });
     map.addControl(new maplibregl.NavigationControl(), "top-right");
 
+    map.on("load", () => {
+      ensureLayers(map);
+      fitMapToRoutes(map, latestStateRef.current.routes);
+    });
+
     map.on("style.load", () => {
-      styleReadyRef.current = true;
       ensureLayers(map);
     });
 
@@ -284,7 +294,6 @@ export default function RouteMap({
     mapRef.current = map;
     return () => {
       popupRef.current?.remove();
-      styleReadyRef.current = false;
       map.remove();
       mapRef.current = null;
     };
@@ -294,9 +303,12 @@ export default function RouteMap({
     const map = mapRef.current;
     if (!map || currentThemeRef.current === mapTheme) return;
     currentThemeRef.current = mapTheme;
-    styleReadyRef.current = false;
-    map.setStyle(STYLE_URLS[mapTheme]);
-  }, [mapTheme]);
+    popupRef.current?.remove();
+    map.once("style.load", () => {
+      ensureLayers(map);
+    });
+    map.setStyle(STYLE_URLS[mapTheme], { diff: false });
+  }, [mapTheme, ensureLayers]);
 
   useEffect(() => {
     popupRef.current?.remove();
@@ -305,35 +317,41 @@ export default function RouteMap({
   useEffect(() => {
     popupRef.current?.remove();
     const map = mapRef.current;
-    if (!map || !styleReadyRef.current) return;
+    if (!map || !map.isStyleLoaded()) return;
 
+    ensureLayers(map);
     (map.getSource("routes-source") as maplibregl.GeoJSONSource | undefined)?.setData(
       routesGeoJson,
     );
     (map.getSource("checkpoints-source") as maplibregl.GeoJSONSource | undefined)?.setData(
       checkpointsGeoJson,
     );
-  }, [routesGeoJson, checkpointsGeoJson]);
+  }, [routesGeoJson, checkpointsGeoJson, ensureLayers]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !styleReadyRef.current) return;
+    if (!map || !map.isStyleLoaded()) return;
     fitMapToRoutes(map, routes);
   }, [routes]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !styleReadyRef.current) return;
+    if (!map || !map.isStyleLoaded()) return;
 
+    ensureLayers(map);
     const frame = precomputedHeatmapFrames[forecastHour] ?? EMPTY_COLLECTION;
     (map.getSource("heatmap-source") as maplibregl.GeoJSONSource | undefined)?.setData(frame);
-  }, [precomputedHeatmapFrames, forecastHour]);
+  }, [precomputedHeatmapFrames, forecastHour, ensureLayers]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !styleReadyRef.current || !map.getLayer("weather-heatmap")) return;
-    map.setLayoutProperty("weather-heatmap", "visibility", showHeatmap ? "visible" : "none");
-  }, [showHeatmap]);
+    if (!map || !map.isStyleLoaded()) return;
+
+    ensureLayers(map);
+    if (map.getLayer("weather-heatmap")) {
+      map.setLayoutProperty("weather-heatmap", "visibility", showHeatmap ? "visible" : "none");
+    }
+  }, [showHeatmap, ensureLayers]);
 
   return (
     <div className="relative w-full h-full min-h-[460px] bg-slate-200">

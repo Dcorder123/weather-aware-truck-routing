@@ -123,3 +123,17 @@ def cache_set(key: str, value: Any, ttl_seconds: int) -> None:
         cache.set(key, value, ttl_seconds)
     except Exception:
         return
+
+
+def cache_clear() -> None:
+    """Clear Django cache when configured (for test isolation)."""
+    try:
+        from django.conf import settings
+
+        if not settings.configured:
+            return
+        from django.core.cache import cache
+
+        cache.clear()
+    except Exception:
+        return

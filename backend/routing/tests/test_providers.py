@@ -14,7 +14,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from routing.services.analyzer import analyze_trip  # noqa: E402
 from routing.services.corridor_heatmap import build_corridor_grid  # noqa: E402
-from routing.services.http_utils import ServiceError  # noqa: E402
+from routing.services.http_utils import ServiceError, cache_clear  # noqa: E402
 from routing.services.routing_provider import (  # noqa: E402
     CandidateRoute,
     FreeRoutingProvider,
@@ -69,6 +69,9 @@ class FakeRequester:
 
 class RoutingProviderTests(unittest.TestCase):
     """Verify geocoding, Valhalla truck routes, OSRM fallback, and 3-route generation."""
+
+    def setUp(self) -> None:
+        cache_clear()
 
     def test_decode_polyline6_roundtrip(self) -> None:
         pts = [(41.8781, -87.6298), (39.7817, -89.6501), (32.7767, -96.7970)]
@@ -194,6 +197,9 @@ class RoutingProviderTests(unittest.TestCase):
 
 class WeatherAndAnalyzerTests(unittest.TestCase):
     """Verify Open-Meteo parsing, cm->inch safeguard, and end-to-end trip analysis."""
+
+    def setUp(self) -> None:
+        cache_clear()
 
     def test_open_meteo_parses_single_multi_and_cm_snow_unit(self) -> None:
         base = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
