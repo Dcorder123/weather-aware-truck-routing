@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { analyzeRoutes } from "./services/api";
 import type {
   RouteAnalyzeResponse,
@@ -20,7 +20,7 @@ export default function App() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<RouteAnalyzeResponse | null>(null);
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setLoading(true);
     setStatusMessage(null);

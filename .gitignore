@@ -16,7 +16,11 @@ htmlcov/
 node_modules/
 dist/
 dist-ssr/
+coverage/
 *.local
+
+# Netlify
+.netlify/
 
 # Environment & Secrets
 .env

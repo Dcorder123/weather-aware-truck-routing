@@ -156,9 +156,15 @@ class RouteRecommendationTests(unittest.TestCase):
 
     def test_summarize_route_weights_average_risk_by_segment_miles(self) -> None:
         assessments = [
-            CheckpointAssessment(0.0, 0.0, RiskLevel.HIGH, RiskLevel.LOW, RiskLevel.LOW, RiskLevel.HIGH, False),
-            CheckpointAssessment(25.0, 25.0, RiskLevel.LOW, RiskLevel.LOW, RiskLevel.LOW, RiskLevel.LOW, False),
-            CheckpointAssessment(75.0, 50.0, RiskLevel.SEVERE, RiskLevel.LOW, RiskLevel.LOW, RiskLevel.SEVERE, False),
+            CheckpointAssessment(
+                0.0, 0.0, RiskLevel.HIGH, RiskLevel.LOW, RiskLevel.LOW, RiskLevel.HIGH, False
+            ),
+            CheckpointAssessment(
+                25.0, 25.0, RiskLevel.LOW, RiskLevel.LOW, RiskLevel.LOW, RiskLevel.LOW, False
+            ),
+            CheckpointAssessment(
+                75.0, 50.0, RiskLevel.SEVERE, RiskLevel.LOW, RiskLevel.LOW, RiskLevel.SEVERE, False
+            ),
         ]
         summary = summarize_route("r1", "I-55", 5400.0, assessments)
         self.assertEqual(summary.total_miles, 75.0)
@@ -171,16 +177,28 @@ class RouteRecommendationTests(unittest.TestCase):
 
     def test_recommendation_tie_breakers(self) -> None:
         # Tier 1: No Travel miles loses even if faster and fewer severe miles
-        route_no_travel = self._make_summary("no_travel", no_travel_miles=5.0, travel_time_seconds=1000.0)
+        route_no_travel = self._make_summary(
+            "no_travel", no_travel_miles=5.0, travel_time_seconds=1000.0
+        )
         # Tier 2: Fewer Severe miles wins over faster route with more Severe miles
-        route_more_severe = self._make_summary("more_severe", severe_miles=20.0, travel_time_seconds=2000.0)
+        route_more_severe = self._make_summary(
+            "more_severe", severe_miles=20.0, travel_time_seconds=2000.0
+        )
         # Tier 3: Fewer High miles wins when Severe miles tie
-        route_more_high = self._make_summary("more_high", severe_miles=0.0, high_miles=25.0, travel_time_seconds=2500.0)
+        route_more_high = self._make_summary(
+            "more_high", severe_miles=0.0, high_miles=25.0, travel_time_seconds=2500.0
+        )
         # Tier 4: Lower average risk wins when Severe & High miles tie
-        route_higher_avg = self._make_summary("higher_avg", high_miles=10.0, average_risk_score=2.4, travel_time_seconds=3000.0)
+        route_higher_avg = self._make_summary(
+            "higher_avg", high_miles=10.0, average_risk_score=2.4, travel_time_seconds=3000.0
+        )
         # Tier 5: Shorter travel time wins when all risk metrics tie
-        route_slower = self._make_summary("slower", high_miles=10.0, average_risk_score=1.8, travel_time_seconds=4500.0)
-        route_best = self._make_summary("best", high_miles=10.0, average_risk_score=1.8, travel_time_seconds=3600.0)
+        route_slower = self._make_summary(
+            "slower", high_miles=10.0, average_risk_score=1.8, travel_time_seconds=4500.0
+        )
+        route_best = self._make_summary(
+            "best", high_miles=10.0, average_risk_score=1.8, travel_time_seconds=3600.0
+        )
 
         ranked = recommend_routes(
             [
