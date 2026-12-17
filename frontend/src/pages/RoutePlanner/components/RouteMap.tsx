@@ -157,29 +157,39 @@ export default function RouteMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": "#ffffff",
-          "line-width": ["case", ["get", "selected"], 9, 5],
-          "line-opacity": ["case", ["get", "selected"], 0.95, 0.7],
+          "line-width": ["case", ["get", "selected"], 9, 5.5],
+          "line-opacity": ["case", ["get", "selected"], 0.95, 0.85],
         },
       });
     }
 
-    if (!map.getLayer("routes-line")) {
+    if (!map.getLayer("routes-line-alt")) {
       map.addLayer({
-        id: "routes-line",
+        id: "routes-line-alt",
         type: "line",
         source: "routes-source",
+        filter: ["!", ["get", "selected"]],
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
-          "line-color": [
-            "case",
-            ["get", "selected"],
-            ["case", ["get", "has_no_travel"], "#be123c", "#0b3d4c"],
-            ["get", "has_no_travel"],
-            "#fda4af",
-            "#94a3b8",
-          ],
-          "line-width": ["case", ["get", "selected"], 5.5, 2.5],
-          "line-opacity": ["case", ["get", "selected"], 1.0, 0.55],
+          "line-color": ["case", ["get", "has_no_travel"], "#e11d48", "#475569"],
+          "line-width": 3.5,
+          "line-opacity": 0.8,
+          "line-dasharray": [2.2, 1.4],
+        },
+      });
+    }
+
+    if (!map.getLayer("routes-line-selected")) {
+      map.addLayer({
+        id: "routes-line-selected",
+        type: "line",
+        source: "routes-source",
+        filter: ["==", ["get", "selected"], true],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": ["case", ["get", "has_no_travel"], "#be123c", "#0b3d4c"],
+          "line-width": 5.5,
+          "line-opacity": 1.0,
         },
       });
     }
@@ -217,10 +227,12 @@ export default function RouteMap({
       ensureLayers(map);
     });
 
-    map.on("click", "routes-line", (e: maplibregl.MapLayerMouseEvent) => {
-      const id = e.features?.[0]?.properties?.route_id as string | undefined;
-      if (id) onSelectRouteRef.current(id);
-    });
+    for (const routeLayer of ["routes-line-alt", "routes-line-selected"]) {
+      map.on("click", routeLayer, (e: maplibregl.MapLayerMouseEvent) => {
+        const id = e.features?.[0]?.properties?.route_id as string | undefined;
+        if (id) onSelectRouteRef.current(id);
+      });
+    }
 
     map.on("click", "checkpoints-circle", (e: maplibregl.MapLayerMouseEvent) => {
       const feat = e.features?.[0];
@@ -232,6 +244,8 @@ export default function RouteMap({
       const windLabel = formatWind(Number(props.wind_mph ?? 0), sys);
       const rainLabel = formatPrecip(Number(props.rain_in_hr ?? 0), sys);
       const snowLabel = formatPrecip(Number(props.snow_in_hr ?? 0), sys);
+      const riskColor = String(props.color ?? "#0b3d4c");
+      const riskLabel = String(props.overall_risk ?? "");
       const etaDate = props.eta ? new Date(String(props.eta)) : null;
       const etaLabel = etaDate
         ? etaDate.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
@@ -244,8 +258,11 @@ export default function RouteMap({
       popupRef.current = new maplibregl.Popup({ offset: 10 })
         .setLngLat(coords)
         .setHTML(
-          `<div style="color:#0f172a;font-size:12px;line-height:1.5;min-width:185px;">
-            <div style="font-weight:700;color:#0b3d4c;">${escapeHtml(distLabel)} &bull; ${escapeHtml(String(props.overall_risk ?? ""))}</div>
+          `<div style="color:#0f172a;font-size:12px;line-height:1.5;min-width:190px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px;">
+              <span style="font-weight:700;color:#0b3d4c;">${escapeHtml(distLabel)}</span>
+              <span style="background:${escapeHtml(riskColor)};color:#fff;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:600;">${escapeHtml(riskLabel)}</span>
+            </div>
             <div style="color:#475569;">ETA: ${escapeHtml(etaLabel)}</div>
             <div style="margin-top:2px;">Wind: <strong>${escapeHtml(windLabel)}</strong></div>
             <div>Rain: ${escapeHtml(rainLabel)} &bull; Snow: ${escapeHtml(snowLabel)}</div>
@@ -255,7 +272,7 @@ export default function RouteMap({
         .addTo(map);
     });
 
-    for (const layerId of ["routes-line", "checkpoints-circle"]) {
+    for (const layerId of ["routes-line-alt", "routes-line-selected", "checkpoints-circle"]) {
       map.on("mouseenter", layerId, () => {
         map.getCanvas().style.cursor = "pointer";
       });
@@ -280,6 +297,10 @@ export default function RouteMap({
     styleReadyRef.current = false;
     map.setStyle(STYLE_URLS[mapTheme]);
   }, [mapTheme]);
+
+  useEffect(() => {
+    popupRef.current?.remove();
+  }, [unitSystem]);
 
   useEffect(() => {
     popupRef.current?.remove();

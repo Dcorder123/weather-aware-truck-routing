@@ -30,65 +30,85 @@ def _route_midpoint(route: CandidateRoute) -> tuple[float, float]:
     return route.coordinates[len(route.coordinates) // 2]
 
 
-def _apply_storm_demo_overlay(
+def _apply_storm_demo_grid(
     routes: list[CandidateRoute],
     grid_points: list[tuple[float, float]],
-    sampled_by_route: dict[str, list[RouteCheckpoint]],
     forecasts: dict[tuple[float, float], list[HourlyForecastPoint]],
     departure_time: datetime,
 ) -> dict[tuple[float, float], list[HourlyForecastPoint]]:
-    """Inject a deterministic moving storm front so load-weight rules can be tested live."""
+    """Overlay tight moving storm cells on Route 1 & Route 2 heatmap grid points."""
     if not routes:
         return forecasts
 
     base_time = ensure_utc(departure_time)
     r1_mid = _route_midpoint(routes[0])
     r2_mid = _route_midpoint(routes[1]) if len(routes) > 1 else None
-    r1_span = max(80.0, routes[0].distance_miles * 0.22)
-    r2_span = max(60.0, routes[1].distance_miles * 0.18) if len(routes) > 1 else 0.0
+    updated = dict(forecasts)
 
-    # Gather every distinct coordinate we need to synthesize over 0..48h.
-    target_coords: set[tuple[float, float]] = set(grid_points)
-    for cps in sampled_by_route.values():
-        for cp in cps:
-            target_coords.add((cp.lat, cp.lon))
-
-    updated: dict[tuple[float, float], list[HourlyForecastPoint]] = dict(forecasts)
-    for coord in target_coords:
-        existing = forecasts.get(coord, [])
+    for coord in grid_points:
         d1 = haversine_miles(*coord, *r1_mid)
         d2 = haversine_miles(*coord, *r2_mid) if r2_mid else 9999.0
-
-        # Keep Route 1/Route 2 storm cores clearly separated from Route 3.
-        in_r1_storm = d1 <= r1_span
-        in_r2_storm = (not in_r1_storm) and (d2 <= r2_span)
-        if not in_r1_storm and not in_r2_storm:
+        in_r1 = d1 <= 35.0
+        in_r2 = (not in_r1) and (d2 <= 30.0)
+        if not in_r1 and not in_r2:
             continue
 
-        new_series: list[HourlyForecastPoint] = []
+        existing = forecasts.get(coord, [])
+        series: list[HourlyForecastPoint] = []
         for hour in range(49):
             ts = base_time + timedelta(hours=hour)
             base_sample = find_forecast_for_eta(existing, ts)
-            # Keep Route 1 in 45-54 mph (No Travel >30k lb) and Route 2 in 35-44 mph (Severe >40k)
             wave = max(0.45, 1.0 - abs(hour - 8) / 36.0)
-            if in_r1_storm:
-                sample = WeatherSample(
-                    wind_mph=max(base_sample.wind_mph, round(50.0 * max(0.92, wave), 1)),
-                    rain_in_hr=max(base_sample.rain_in_hr, round(0.44 * wave, 2)),
-                    snow_in_hr=base_sample.snow_in_hr,
-                )
-            else:
-                sample = WeatherSample(
-                    wind_mph=max(base_sample.wind_mph, round(40.0 * max(0.90, wave), 1)),
-                    rain_in_hr=max(base_sample.rain_in_hr, round(0.18 * wave, 2)),
-                    snow_in_hr=base_sample.snow_in_hr,
-                )
-            new_series.append(
+            sample = WeatherSample(
+                wind_mph=max(
+                    base_sample.wind_mph,
+                    round((48.0 if in_r1 else 39.0) * max(0.92, wave), 1),
+                ),
+                rain_in_hr=max(
+                    base_sample.rain_in_hr,
+                    round((0.44 if in_r1 else 0.18) * wave, 2),
+                ),
+                snow_in_hr=base_sample.snow_in_hr,
+            )
+            series.append(
                 HourlyForecastPoint(lat=coord[0], lon=coord[1], timestamp=ts, sample=sample)
             )
-        updated[coord] = new_series
+        updated[coord] = series
 
     return updated
+
+
+def _storm_demo_checkpoint_sample(
+    route_idx: int,
+    cp_idx: int,
+    total_cps: int,
+    base_sample: WeatherSample,
+) -> WeatherSample:
+    """Apply deterministic storm-front conditions per route index for load-rule demos."""
+    if route_idx >= 2:
+        return WeatherSample(
+            wind_mph=min(base_sample.wind_mph, 18.0),
+            rain_in_hr=min(base_sample.rain_in_hr, 0.04),
+            snow_in_hr=0.0,
+        )
+
+    frac = cp_idx / max(1, total_cps - 1)
+    in_storm_band = (0.30 <= frac <= 0.65) or (cp_idx == total_cps // 2)
+    if not in_storm_band:
+        return base_sample
+
+    if route_idx == 0:
+        return WeatherSample(
+            wind_mph=max(base_sample.wind_mph, 48.0),
+            rain_in_hr=max(base_sample.rain_in_hr, 0.44),
+            snow_in_hr=base_sample.snow_in_hr,
+        )
+
+    return WeatherSample(
+        wind_mph=max(base_sample.wind_mph, 39.0),
+        rain_in_hr=max(base_sample.rain_in_hr, 0.18),
+        snow_in_hr=base_sample.snow_in_hr,
+    )
 
 
 def analyze_trip(
@@ -123,10 +143,9 @@ def analyze_trip(
 
     forecasts = weather.fetch_hourly_forecasts(all_coords, hours=48)
     if weather_mode == "storm_demo":
-        forecasts = _apply_storm_demo_overlay(
+        forecasts = _apply_storm_demo_grid(
             routes=routes,
             grid_points=grid_points,
-            sampled_by_route=sampled_by_route,
             forecasts=forecasts,
             departure_time=departure_time,
         )
@@ -136,7 +155,7 @@ def analyze_trip(
     peaks_by_route: dict[str, dict[str, Any]] = {}
     summaries: list[RouteSummary] = []
 
-    for route in routes:
+    for route_idx, route in enumerate(routes):
         checkpoints = sampled_by_route[route.route_id]
         assessments: list[CheckpointAssessment] = []
         cp_details: list[dict[str, Any]] = []
@@ -145,10 +164,17 @@ def analyze_trip(
         peak_snow = 0.0
         escalated_count = 0
 
-        for cp in checkpoints:
+        for cp_idx, cp in enumerate(checkpoints):
             sample: WeatherSample = find_forecast_for_eta(
                 forecasts.get((cp.lat, cp.lon), []), cp.eta
             )
+            if weather_mode == "storm_demo":
+                sample = _storm_demo_checkpoint_sample(
+                    route_idx=route_idx,
+                    cp_idx=cp_idx,
+                    total_cps=len(checkpoints),
+                    base_sample=sample,
+                )
             assessed = assess_checkpoint(
                 weather=sample,
                 load_weight_lbs=load_weight_lbs,

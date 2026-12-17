@@ -1,10 +1,8 @@
-import { ArrowRight, Truck } from "lucide-react";
+import { Truck } from "lucide-react";
 import type { RiskLevel, UnitSystem, WeatherMode } from "../../../types/routing";
 import UnitSettingsMenu from "./UnitSettingsMenu";
 
 interface DispatchHeaderProps {
-  originLabel?: string;
-  destinationLabel?: string;
   weatherMode: WeatherMode;
   onChangeWeatherMode: (mode: WeatherMode) => void;
   unitSystem: UnitSystem;
@@ -20,8 +18,6 @@ const RISK_LEGEND: { label: RiskLevel; dot: string }[] = [
 ];
 
 export default function DispatchHeader({
-  originLabel,
-  destinationLabel,
   weatherMode,
   onChangeWeatherMode,
   unitSystem,
@@ -41,14 +37,6 @@ export default function DispatchHeader({
             Route safety, load-weight limits &amp; 48h corridor weather
           </p>
         </div>
-
-        {originLabel && destinationLabel && (
-          <div className="hidden xl:flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700">
-            <span>{originLabel}</span>
-            <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
-            <span>{destinationLabel}</span>
-          </div>
-        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

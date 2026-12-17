@@ -16,10 +16,12 @@ interface TripParametersFormProps {
   onChangeDepartureTime: (val: string) => void;
   loadWeightLbs: number;
   onChangeLoadWeightLbs: (val: number) => void;
+  onSelectLoadPreset: (val: number) => void;
   sampleInterval: SampleIntervalMiles;
   onChangeSampleInterval: (val: SampleIntervalMiles) => void;
   unitSystem: UnitSystem;
   loading: boolean;
+  isStale: boolean;
   errorMessage: string | null;
   onSubmit: () => void;
 }
@@ -36,10 +38,12 @@ export default function TripParametersForm({
   onChangeDepartureTime,
   loadWeightLbs,
   onChangeLoadWeightLbs,
+  onSelectLoadPreset,
   sampleInterval,
   onChangeSampleInterval,
   unitSystem,
   loading,
+  isStale,
   errorMessage,
   onSubmit,
 }: TripParametersFormProps) {
@@ -125,13 +129,13 @@ export default function TripParametersForm({
               const active = Math.abs(loadWeightLbs - wt) < 25;
               const label =
                 unitSystem === "metric"
-                  ? `${Math.round((wt * 0.45359237) / 1000)}t kg`
+                  ? `${Math.round((wt * 0.45359237) / 1000)} t`
                   : `${wt / 1000}k lb`;
               return (
                 <button
                   key={wt}
                   type="button"
-                  onClick={() => onChangeLoadWeightLbs(wt)}
+                  onClick={() => onSelectLoadPreset(wt)}
                   className={`rounded-md px-2 py-0.5 border font-medium tabular-nums transition ${
                     active
                       ? "border-[#0b3d4c] bg-[#0b3d4c]/10 text-[#0b3d4c]"
@@ -174,9 +178,15 @@ export default function TripParametersForm({
       <button
         type="submit"
         disabled={loading}
-        className="w-full rounded-lg bg-[#0b3d4c] hover:bg-[#09303c] disabled:opacity-50 text-white font-semibold py-2.5 text-sm transition cursor-pointer"
+        className={`w-full rounded-lg bg-[#0b3d4c] hover:bg-[#09303c] disabled:opacity-50 text-white font-semibold py-2.5 text-sm transition cursor-pointer ${
+          isStale ? "ring-2 ring-amber-400 ring-offset-1" : ""
+        }`}
       >
-        {loading ? "Analyzing Routes & Weather..." : "Analyze 3 Routes"}
+        {loading
+          ? "Analyzing Routes & Weather..."
+          : isStale
+            ? "Update 3 Routes (inputs changed)"
+            : "Analyze 3 Routes"}
       </button>
 
       {errorMessage && (

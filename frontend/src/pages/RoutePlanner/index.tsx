@@ -15,10 +15,8 @@ export default function RoutePlannerPage() {
   return (
     <div className="min-h-screen lg:h-screen bg-[#f6f7f9] text-slate-900 flex flex-col">
       <DispatchHeader
-        originLabel={planner.analysis?.origin_label}
-        destinationLabel={planner.analysis?.destination_label}
         weatherMode={planner.weatherMode}
-        onChangeWeatherMode={planner.setWeatherMode}
+        onChangeWeatherMode={planner.changeWeatherMode}
         unitSystem={unitSystem}
         onChangeUnitSystem={setUnitSystem}
       />
@@ -34,10 +32,12 @@ export default function RoutePlannerPage() {
             onChangeDepartureTime={planner.setDepartureTime}
             loadWeightLbs={planner.loadWeightLbs}
             onChangeLoadWeightLbs={planner.setLoadWeightLbs}
+            onSelectLoadPreset={planner.selectLoadPreset}
             sampleInterval={planner.sampleInterval}
-            onChangeSampleInterval={planner.setSampleInterval}
+            onChangeSampleInterval={planner.selectInterval}
             unitSystem={unitSystem}
             loading={planner.loading}
+            isStale={planner.isStale}
             errorMessage={planner.errorMessage}
             onSubmit={() => void planner.runAnalysis()}
           />
@@ -45,9 +45,12 @@ export default function RoutePlannerPage() {
           <RouteSummaryList
             routes={planner.analysis?.routes ?? []}
             selectedRouteId={planner.selectedRouteId}
+            originLabel={planner.analysis?.origin_label}
+            destinationLabel={planner.analysis?.destination_label}
             weatherMode={planner.analysis?.weather_mode}
             unitSystem={unitSystem}
             loading={planner.loading}
+            isStale={planner.isStale}
             onSelectRoute={planner.setSelectedRouteId}
           />
         </aside>

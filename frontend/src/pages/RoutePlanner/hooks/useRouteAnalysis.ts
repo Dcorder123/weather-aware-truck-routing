@@ -13,6 +13,12 @@ function defaultLocalDeparture(): string {
   return local.toISOString().slice(0, 16);
 }
 
+interface AnalysisOverrides {
+  weatherMode?: WeatherMode;
+  loadWeightLbs?: number;
+  sampleInterval?: SampleIntervalMiles;
+}
+
 export function useRouteAnalysis() {
   const [origin, setOrigin] = useState("Chicago, IL");
   const [destination, setDestination] = useState("Dallas, TX");
@@ -28,6 +34,10 @@ export function useRouteAnalysis() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<RouteAnalyzeResponse | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+  const [lastQueryKey, setLastQueryKey] = useState<string | null>(null);
+
+  const currentQueryKey = `${origin.trim()}|${destination.trim()}|${departureTime}|${loadWeightLbs}|${sampleInterval}|${weatherMode}`;
+  const isStale = Boolean(analysis && lastQueryKey && lastQueryKey !== currentQueryKey);
 
   useEffect(() => {
     if (!isPlaying || !analysis?.heatmap_frames.length) return;
@@ -37,7 +47,12 @@ export function useRouteAnalysis() {
     return () => window.clearInterval(timer);
   }, [isPlaying, analysis]);
 
-  async function runAnalysis() {
+  async function runAnalysis(overrides?: AnalysisOverrides) {
+    const nextWeatherMode = overrides?.weatherMode ?? weatherMode;
+    const nextLoadWeight = overrides?.loadWeightLbs ?? loadWeightLbs;
+    const nextInterval = overrides?.sampleInterval ?? sampleInterval;
+    const queryKey = `${origin.trim()}|${destination.trim()}|${departureTime}|${nextLoadWeight}|${nextInterval}|${nextWeatherMode}`;
+
     setLoading(true);
     setErrorMessage(null);
     setIsPlaying(false);
@@ -46,11 +61,12 @@ export function useRouteAnalysis() {
         origin,
         destination,
         departure_time: new Date(departureTime).toISOString(),
-        load_weight_lbs: loadWeightLbs,
-        sample_interval_miles: sampleInterval,
-        weather_mode: weatherMode,
+        load_weight_lbs: nextLoadWeight,
+        sample_interval_miles: nextInterval,
+        weather_mode: nextWeatherMode,
       });
       setAnalysis(result);
+      setLastQueryKey(queryKey);
       setSelectedRouteId(result.routes[0]?.route_id ?? null);
       setForecastHour(0);
     } catch (err) {
@@ -64,6 +80,27 @@ export function useRouteAnalysis() {
     }
   }
 
+  function changeWeatherMode(nextMode: WeatherMode) {
+    setWeatherMode(nextMode);
+    if (analysis) {
+      void runAnalysis({ weatherMode: nextMode });
+    }
+  }
+
+  function selectLoadPreset(lbs: number) {
+    setLoadWeightLbs(lbs);
+    if (analysis) {
+      void runAnalysis({ loadWeightLbs: lbs });
+    }
+  }
+
+  function selectInterval(interval: SampleIntervalMiles) {
+    setSampleInterval(interval);
+    if (analysis) {
+      void runAnalysis({ sampleInterval: interval });
+    }
+  }
+
   return {
     origin,
     setOrigin,
@@ -73,10 +110,11 @@ export function useRouteAnalysis() {
     setDepartureTime,
     loadWeightLbs,
     setLoadWeightLbs,
+    selectLoadPreset,
     sampleInterval,
-    setSampleInterval,
+    selectInterval,
     weatherMode,
-    setWeatherMode,
+    changeWeatherMode,
     mapTheme,
     setMapTheme,
     forecastHour,
@@ -86,6 +124,7 @@ export function useRouteAnalysis() {
     showHeatmap,
     setShowHeatmap,
     loading,
+    isStale,
     errorMessage,
     analysis,
     selectedRouteId,

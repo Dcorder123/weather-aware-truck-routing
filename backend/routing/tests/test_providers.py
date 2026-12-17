@@ -403,10 +403,16 @@ class WeatherAndAnalyzerTests(unittest.TestCase):
         self.assertEqual(heavy["weather_mode"], "storm_demo")
         r1_light = next(r for r in light["routes"] if r["route_id"] == "r1")
         r1_heavy = next(r for r in heavy["routes"] if r["route_id"] == "r1")
+        r2_heavy = next(r for r in heavy["routes"] if r["route_id"] == "r2")
+        r3_heavy = next(r for r in heavy["routes"] if r["route_id"] == "r3")
         self.assertFalse(r1_light["has_no_travel"])
         self.assertTrue(r1_heavy["has_no_travel"])
         self.assertGreater(r1_heavy["load_escalated_count"], 0)
         self.assertGreater(r1_heavy["peak_wind_mph"], 44.0)
+        self.assertEqual(r2_heavy["max_risk"], "Severe")
+        self.assertFalse(r2_heavy["has_no_travel"])
+        self.assertEqual(r3_heavy["max_risk"], "Low")
+        self.assertTrue(r3_heavy["recommended"])
         self.assertEqual(heavy["routes"][0]["route_id"], "r3")
 
 
