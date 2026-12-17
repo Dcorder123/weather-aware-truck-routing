@@ -51,7 +51,7 @@ function makeRoute(routeId: string, windMph: number): RouteOptionSummary {
 describe("mapGeoJson builders", () => {
   it("draws the selected route last so it renders on top", () => {
     const routes = [makeRoute("route-1", 10), makeRoute("route-2", 20), makeRoute("route-3", 15)];
-    const fc = buildRoutesGeoJson(routes, "route-2") as {
+    const fc = buildRoutesGeoJson(routes, "route-2") as unknown as {
       features: Array<{ properties: { route_id: string; selected: boolean } }>;
     };
 
@@ -66,7 +66,7 @@ describe("mapGeoJson builders", () => {
 
   it("switches checkpoint features to the selected route", () => {
     const routes = [makeRoute("route-1", 10), makeRoute("route-2", 33)];
-    const fc = buildCheckpointsGeoJson(routes, "route-2") as {
+    const fc = buildCheckpointsGeoJson(routes, "route-2") as unknown as {
       features: Array<{ properties: { wind_mph: number } }>;
     };
 
@@ -82,7 +82,7 @@ describe("mapGeoJson builders", () => {
         points: [{ lat: 41.8, lon: -87.6, risk_score: 4, wind_mph: 46, rain_in_hr: 0.3, snow_in_hr: 0 }],
       },
     ];
-    const result = buildHeatmapFramesGeoJson(frames) as Array<{ features: unknown[] }>;
+    const result = buildHeatmapFramesGeoJson(frames) as unknown as Array<{ features: unknown[] }>;
     expect(result).toHaveLength(1);
     expect(result[0].features).toHaveLength(1);
   });
