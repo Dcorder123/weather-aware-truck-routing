@@ -86,6 +86,31 @@ class RoutingProviderTests(unittest.TestCase):
             provider.geocode("Nowhereville XYZ")
         self.assertEqual(ctx.exception.status_code, 400)
 
+    def test_geocode_prefers_city_over_country_match(self) -> None:
+        def handler(method: str, url: str, data: Any) -> Any:
+            return [
+                {
+                    "lat": "-10.3333",
+                    "lon": "-53.2000",
+                    "addresstype": "country",
+                    "type": "administrative",
+                    "display_name": "Brasil",
+                },
+                {
+                    "lat": "-15.7934",
+                    "lon": "-47.8823",
+                    "addresstype": "city",
+                    "type": "city",
+                    "display_name": "Brasília, Região Integrada de Desenvolvimento do DF, Brasil",
+                },
+            ]
+
+        provider = FreeRoutingProvider(requester=FakeRequester(handler))
+        lat, lon, label = provider.geocode_with_label("brasilia")
+        self.assertAlmostEqual(lat, -15.7934, places=4)
+        self.assertAlmostEqual(lon, -47.8823, places=4)
+        self.assertIn("Brasília", label)
+
     def test_valhalla_returns_three_truck_routes(self) -> None:
         shape_1 = encode_polyline6([(41.88, -87.63), (38.63, -90.20), (32.78, -96.80)])
         shape_2 = encode_polyline6([(41.88, -87.63), (39.10, -94.58), (32.78, -96.80)])
@@ -297,6 +322,92 @@ class WeatherAndAnalyzerTests(unittest.TestCase):
         self.assertTrue(any(abs(lon - (-90.0)) < 0.05 for _, lon in grid))
         self.assertTrue(any(abs(lon - (-88.0)) < 0.05 for _, lon in grid))
         self.assertTrue(any(abs(lon - (-86.0)) < 0.05 for _, lon in grid))
+
+    def test_storm_demo_changes_route_escalation_by_load_weight(self) -> None:
+        class StormStubRouter:
+            def fetch_routes(
+                self, origin: str, destination: str, alternatives: int = 3
+            ) -> list[CandidateRoute]:
+                return [
+                    CandidateRoute(
+                        "r1",
+                        "Primary I-20",
+                        400.0,
+                        21600.0,
+                        [(40.0, -92.0), (40.0, -89.0), (40.0, -86.0)],
+                        origin_label="Origin City",
+                        destination_label="Dest City",
+                    ),
+                    CandidateRoute(
+                        "r2",
+                        "North Bypass",
+                        420.0,
+                        23000.0,
+                        [(40.0, -92.0), (42.5, -89.0), (40.0, -86.0)],
+                        origin_label="Origin City",
+                        destination_label="Dest City",
+                    ),
+                    CandidateRoute(
+                        "r3",
+                        "Calm South",
+                        440.0,
+                        24500.0,
+                        [(40.0, -92.0), (36.5, -89.0), (40.0, -86.0)],
+                        origin_label="Origin City",
+                        destination_label="Dest City",
+                    ),
+                ]
+
+        base = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+        times = [(base + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(49)]
+
+        def calm_meteo(method: str, url: str, params: Any) -> Any:
+            lats = str(params["latitude"]).split(",")
+            entries = [
+                {
+                    "hourly_units": {"snowfall": "inch"},
+                    "hourly": {
+                        "time": times,
+                        "wind_speed_10m": [8.0] * 49,
+                        "rain": [0.0] * 49,
+                        "snowfall": [0.0] * 49,
+                    },
+                }
+                for _ in lats
+            ]
+            return entries[0] if len(lats) == 1 else entries
+
+        weather = OpenMeteoWeatherProvider(requester=FakeRequester(calm_meteo))
+        light = analyze_trip(
+            "A",
+            "B",
+            base,
+            load_weight_lbs=20_000,
+            sample_interval_miles=50,
+            weather_mode="storm_demo",
+            routing_provider=StormStubRouter(),
+            weather_provider=weather,
+        )
+        heavy = analyze_trip(
+            "A",
+            "B",
+            base,
+            load_weight_lbs=45_000,
+            sample_interval_miles=50,
+            weather_mode="storm_demo",
+            routing_provider=StormStubRouter(),
+            weather_provider=weather,
+        )
+
+        self.assertEqual(light["origin_label"], "Origin City")
+        self.assertEqual(heavy["weather_mode"], "storm_demo")
+        r1_light = next(r for r in light["routes"] if r["route_id"] == "r1")
+        r1_heavy = next(r for r in heavy["routes"] if r["route_id"] == "r1")
+        self.assertFalse(r1_light["has_no_travel"])
+        self.assertTrue(r1_heavy["has_no_travel"])
+        self.assertGreater(r1_heavy["load_escalated_count"], 0)
+        self.assertGreater(r1_heavy["peak_wind_mph"], 44.0)
+        self.assertEqual(heavy["routes"][0]["route_id"], "r3")
 
 
 if __name__ == "__main__":

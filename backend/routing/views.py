@@ -35,6 +35,7 @@ class RouteAnalyzeView(APIView):
                 departure_time=params["departure_time"],
                 load_weight_lbs=params["load_weight_lbs"],
                 sample_interval_miles=params["sample_interval_miles"],
+                weather_mode=params["weather_mode"],
             )
         except ServiceError as exc:
             return Response({"detail": str(exc)}, status=exc.status_code)

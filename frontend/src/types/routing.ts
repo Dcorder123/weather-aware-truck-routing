@@ -2,12 +2,15 @@ export type RiskLevel = "Low" | "Moderate" | "High" | "Severe" | "No Travel";
 
 export type SampleIntervalMiles = 10 | 25 | 50;
 
+export type WeatherMode = "live" | "storm_demo";
+
 export interface RouteAnalyzeRequest {
   origin: string;
   destination: string;
   departure_time: string;
   load_weight_lbs: number;
   sample_interval_miles: SampleIntervalMiles;
+  weather_mode?: WeatherMode;
 }
 
 export interface CheckpointDetail {
@@ -39,6 +42,10 @@ export interface RouteOptionSummary {
   has_no_travel: boolean;
   recommended: boolean;
   recommendation_reason: string;
+  peak_wind_mph: number;
+  peak_rain_in_hr: number;
+  peak_snow_in_hr: number;
+  load_escalated_count: number;
   geometry: [number, number][]; // [lon, lat] for GeoJSON / MapLibre
   checkpoints: CheckpointDetail[];
 }
@@ -59,6 +66,9 @@ export interface HeatmapFrame {
 }
 
 export interface RouteAnalyzeResponse {
+  origin_label: string;
+  destination_label: string;
+  weather_mode: WeatherMode;
   routes: RouteOptionSummary[];
   heatmap_frames: HeatmapFrame[];
 }

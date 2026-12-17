@@ -15,6 +15,7 @@ class RouteAnalyzeRequestSerializer(serializers.Serializer):
     departure_time = serializers.DateTimeField()
     load_weight_lbs = serializers.FloatField(min_value=0.0)
     sample_interval_miles = serializers.ChoiceField(choices=[10, 25, 50], default=25)
+    weather_mode = serializers.ChoiceField(choices=["live", "storm_demo"], default="live")
 
     def validate_departure_time(self, value: datetime) -> datetime:
         """Ensure departure falls within the Open-Meteo 7-day forecast horizon (-2h..+5d)."""

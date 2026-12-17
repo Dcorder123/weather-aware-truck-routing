@@ -27,6 +27,8 @@ class CandidateRoute:
     distance_miles: float
     duration_seconds: float
     coordinates: list[tuple[float, float]]  # (lat, lon)
+    origin_label: str = ""
+    destination_label: str = ""
 
 
 class RoutingProvider(Protocol):
@@ -91,6 +93,43 @@ def _perpendicular_waypoints(
     ]
 
 
+def _short_place_label(item: dict[str, Any], fallback: str) -> str:
+    display = str(item.get("display_name") or "").strip()
+    if not display:
+        return fallback
+    parts = [p.strip() for p in display.split(",") if p.strip()]
+    return ", ".join(parts[:2]) if parts else fallback
+
+
+def _pick_best_nominatim(results: list[Any], fallback_query: str) -> tuple[float, float, str]:
+    """Prefer city/municipality/non-country matches so e.g. 'brasilia' doesn't hit 'Brasil'."""
+    preferred_types = {"city", "town", "municipality", "village", "suburb", "state_district"}
+    best = results[0]
+    for item in results:
+        if not isinstance(item, dict):
+            continue
+        addr_type = str(item.get("addresstype") or "").lower()
+        place_type = str(item.get("type") or "").lower()
+        if addr_type in preferred_types or place_type in preferred_types:
+            best = item
+            break
+    else:
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            addr_type = str(item.get("addresstype") or "").lower()
+            place_type = str(item.get("type") or "").lower()
+            if addr_type != "country" and place_type != "country":
+                best = item
+                break
+
+    return (
+        float(best["lat"]),
+        float(best["lon"]),
+        _short_place_label(best, fallback_query),
+    )
+
+
 class FreeRoutingProvider:
     """Zero-key Nominatim geocoding + Valhalla truck routing with OSRM fallback."""
 
@@ -115,31 +154,36 @@ class FreeRoutingProvider:
             or "https://router.project-osrm.org"
         ).rstrip("/")
 
-    def geocode(self, query: str) -> tuple[float, float]:
-        """Resolve an address/city string or `'lat, lon'` into `(lat, lon)`."""
+    def geocode_with_label(self, query: str) -> tuple[float, float, str]:
+        """Resolve an address/city string or `'lat, lon'` into `(lat, lon, label)`."""
         match = LAT_LON_RE.match(query)
         if match:
             lat, lon = float(match.group(1)), float(match.group(2))
             if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
-                return (lat, lon)
+                return (lat, lon, f"{lat:.2f}, {lon:.2f}")
             raise ServiceError(f"Invalid coordinates: {query}", status_code=400)
 
         normalized = " ".join(query.strip().lower().split())
-        cache_key = f"geocode:{hashlib.sha256(normalized.encode()).hexdigest()[:24]}"
+        cache_key = f"geocode:v2:{hashlib.sha256(normalized.encode()).hexdigest()[:24]}"
         cached = cache_get(cache_key)
-        if isinstance(cached, list | tuple) and len(cached) == 2:
-            return (float(cached[0]), float(cached[1]))
+        if isinstance(cached, list | tuple) and len(cached) == 3:
+            return (float(cached[0]), float(cached[1]), str(cached[2]))
 
         data = self.requester.get_json(
             f"{self.nominatim_url}/search",
-            params={"q": query, "format": "json", "limit": 1},
+            params={"q": query, "format": "jsonv2", "limit": 5},
         )
         if not isinstance(data, list) or not data:
             raise ServiceError(f"Could not geocode location: '{query}'", status_code=400)
 
-        point = (float(data[0]["lat"]), float(data[0]["lon"]))
-        cache_set(cache_key, list(point), ttl_seconds=86_400)
-        return point
+        lat, lon, label = _pick_best_nominatim(data, query.strip())
+        cache_set(cache_key, [lat, lon, label], ttl_seconds=86_400)
+        return (lat, lon, label)
+
+    def geocode(self, query: str) -> tuple[float, float]:
+        """Resolve an address/city string or `'lat, lon'` into `(lat, lon)`."""
+        lat, lon, _ = self.geocode_with_label(query)
+        return (lat, lon)
 
     def fetch_routes(
         self,
@@ -148,15 +192,17 @@ class FreeRoutingProvider:
         alternatives: int = 3,
     ) -> list[CandidateRoute]:
         """Return up to `alternatives` distinct truck/driving routes."""
-        o_pt = self.geocode(origin)
-        d_pt = self.geocode(destination)
+        o_lat, o_lon, o_label = self.geocode_with_label(origin)
+        d_lat, d_lon, d_label = self.geocode_with_label(destination)
+        o_pt = (o_lat, o_lon)
+        d_pt = (d_lat, d_lon)
         if math.isclose(o_pt[0], d_pt[0], abs_tol=1e-4) and math.isclose(
             o_pt[1], d_pt[1], abs_tol=1e-4
         ):
             raise ServiceError("Origin and destination cannot be the same location", 400)
 
         cache_raw = f"{o_pt[0]:.4f},{o_pt[1]:.4f}->{d_pt[0]:.4f},{d_pt[1]:.4f}:{alternatives}"
-        cache_key = f"routes:{hashlib.sha256(cache_raw.encode()).hexdigest()[:24]}"
+        cache_key = f"routes:v2:{hashlib.sha256(cache_raw.encode()).hexdigest()[:24]}"
         cached = cache_get(cache_key)
         if isinstance(cached, list) and cached:
             return [CandidateRoute(**item) for item in cached]
@@ -178,6 +224,8 @@ class FreeRoutingProvider:
                         distance_miles=round(cand.distance_miles, 2),
                         duration_seconds=round(cand.duration_seconds, 1),
                         coordinates=cand.coordinates,
+                        origin_label=o_label,
+                        destination_label=d_label,
                     )
                 )
                 if len(routes) >= alternatives:
@@ -214,6 +262,8 @@ class FreeRoutingProvider:
                     "distance_miles": r.distance_miles,
                     "duration_seconds": r.duration_seconds,
                     "coordinates": r.coordinates,
+                    "origin_label": r.origin_label,
+                    "destination_label": r.destination_label,
                 }
                 for r in routes
             ],
